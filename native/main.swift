@@ -6,6 +6,8 @@
 //   --mode webcam      Takes a picture immediately with the iPhone used as a Continuity
 //                      webcam (phone must be mounted/nearby, locked, screen facing away).
 //   --convert <in>     Convert an existing image file (e.g. HEIC) to JPEG and exit.
+//   --clipboard <base> Inspect macOS pasteboard for copied file URLs or raw image data,
+//                      optionally saving clipboard image to <base>.<ext>, and emit JSON.
 //
 // Common options:
 //   --out <dir>        Output directory (required for capture modes)
@@ -13,6 +15,7 @@
 //   --quality <0..1>   JPEG quality (default 0.92)
 //   --keep-original    Also keep the original HEIC next to the JPEG
 //   --timeout <sec>    Give up after this many seconds (default 180)
+//   --allow-image-with-text  With --clipboard, allow saving raw image even when plain text is present
 //
 // Result: one JSON line on stdout. Exit 0 = saved, 2 = cancelled/timeout, 1 = error.
 
@@ -31,6 +34,8 @@ struct Options {
     var keepOriginal = false
     var timeout: Double = 180
     var convertInput: String?
+    var clipboardOutBase: String?
+    var allowImageWithText = false
     var resultFile: String?
     var device: String?
 }
@@ -47,6 +52,8 @@ func parseArgs() -> Options {
         case "--keep-original": o.keepOriginal = true
         case "--timeout": o.timeout = Double(it.next() ?? "") ?? o.timeout
         case "--convert": o.convertInput = it.next()
+        case "--clipboard": o.clipboardOutBase = it.next()
+        case "--allow-image-with-text": o.allowImageWithText = true
         case "--result": o.resultFile = it.next()
         case "--device": o.device = it.next()
         default: break
@@ -162,6 +169,83 @@ func handleCaptured(data: Data) -> Never {
     } catch {
         fail("\(error)")
     }
+}
+
+// MARK: - Clipboard inspection mode (fast CLI, no GUI)
+
+if let outBase = opts.clipboardOutBase {
+    let pb = NSPasteboard.general
+    var hasText = false
+    if let plain = pb.string(forType: .string), !plain.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        hasText = true
+    }
+
+    var files: [String] = []
+    var seen = Set<String>()
+    func addFile(_ p: String?) {
+        guard let p, !p.isEmpty, !seen.contains(p) else { return }
+        seen.insert(p)
+        files.append(p)
+    }
+
+    // 1a. Native NSURL reading (resolves Finder file:///.file/id=... via filePathURL)
+    if let urls = pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] {
+        for u in urls where u.isFileURL {
+            addFile((u as NSURL).filePathURL?.path ?? u.path)
+        }
+    }
+
+    // 1b. Fallback: pasteboardItems public.file-url
+    if files.isEmpty, let items = pb.pasteboardItems {
+        for item in items {
+            if let s = item.string(forType: .fileURL), let u = URL(string: s), u.isFileURL {
+                addFile((u as NSURL).filePathURL?.path ?? u.path)
+            }
+        }
+    }
+
+    // 1c. Fallback: legacy NSFilenamesPboardType
+    if files.isEmpty,
+       let legacy = pb.propertyList(forType: NSPasteboard.PasteboardType("NSFilenamesPboardType")) as? [String] {
+        for p in legacy { addFile(p) }
+    }
+
+    var imageSaved: String? = nil
+    var imageExt: String? = nil
+
+    // 2. If no file URLs exist, check raw clipboard image (screenshot / Copy Image)
+    if files.isEmpty && !outBase.isEmpty && (opts.allowImageWithText || !hasText) {
+        let jpegType = NSPasteboard.PasteboardType(UTType.jpeg.identifier)
+        if let pngData = pb.data(forType: .png), !pngData.isEmpty {
+            let dest = outBase + ".png"
+            if (try? pngData.write(to: URL(fileURLWithPath: dest), options: .atomic)) != nil {
+                imageSaved = dest
+                imageExt = ".png"
+            }
+        } else if let jpgData = pb.data(forType: jpegType), !jpgData.isEmpty {
+            let dest = outBase + ".jpg"
+            if (try? jpgData.write(to: URL(fileURLWithPath: dest), options: .atomic)) != nil {
+                imageSaved = dest
+                imageExt = ".jpg"
+            }
+        } else if let tiffData = pb.data(forType: .tiff), !tiffData.isEmpty,
+                  let rep = NSBitmapImageRep(data: tiffData),
+                  let pngData = rep.representation(using: .png, properties: [:]) {
+            let dest = outBase + ".png"
+            if (try? pngData.write(to: URL(fileURLWithPath: dest), options: .atomic)) != nil {
+                imageSaved = dest
+                imageExt = ".png"
+            }
+        }
+    }
+
+    var payload: [String: Any] = [
+        "files": files,
+        "hasText": hasText,
+    ]
+    if let imageSaved { payload["imageSaved"] = imageSaved }
+    if let imageExt { payload["imageExt"] = imageExt }
+    finish(ok: true, code: 0, payload)
 }
 
 // MARK: - Convert-only mode

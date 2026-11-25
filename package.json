@@ -1,18 +1,20 @@
 {
   "name": "instant-notes",
   "displayName": "Instant Notes",
-  "description": "一键调起 iPhone 摄像头拍照（连续互通相机），照片保存到当前文件所在文件夹，HEIC 自动转 JPEG。",
-  "version": "0.5.0",
+  "description": "一键调起 iPhone 摄像头拍照（连续互通相机），或直接复制粘贴/拖入本地图片与截图到当前文件夹并插入思维导图友好的 Markdown 图片链接，HEIC 自动转 JPEG。",
+  "version": "0.6.0",
   "publisher": "local",
   "license": "MIT",
   "engines": {
-    "vscode": "^1.80.0"
+    "vscode": "^1.82.0"
   },
   "categories": [
     "Other"
   ],
   "main": "./src/extension.js",
-  "activationEvents": [],
+  "activationEvents": [
+    "onLanguage:markdown"
+  ],
   "contributes": {
     "commands": [
       {
@@ -31,6 +33,16 @@
         "command": "instantNotes.convertHeic",
         "title": "HEIC 转 JPEG",
         "category": "Instant Notes"
+      },
+      {
+        "command": "instantNotes.smartPaste",
+        "title": "智能粘贴图片或文本（⌘V）",
+        "category": "Instant Notes"
+      },
+      {
+        "command": "instantNotes.pasteImage",
+        "title": "粘贴图片到当前文件夹",
+        "category": "Instant Notes"
       }
     ],
     "keybindings": [
@@ -38,6 +50,18 @@
         "command": "instantNotes.takePhoto",
         "key": "cmd+alt+p",
         "mac": "cmd+alt+p"
+      },
+      {
+        "command": "instantNotes.smartPaste",
+        "key": "ctrl+v",
+        "mac": "cmd+v",
+        "when": "editorTextFocus && !editorReadonly && editorLangId == markdown && config.instantNotes.interceptPaste"
+      },
+      {
+        "command": "instantNotes.pasteImage",
+        "key": "ctrl+alt+v",
+        "mac": "cmd+alt+v",
+        "when": "editorTextFocus && !editorReadonly && editorLangId == markdown"
       }
     ],
     "menus": {
@@ -46,6 +70,13 @@
           "command": "instantNotes.takePhoto",
           "group": "navigation",
           "when": "resourceScheme == file"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "instantNotes.pasteImage",
+          "when": "editorLangId == markdown && !editorReadonly",
+          "group": "9_cutcopypaste@99"
         }
       ],
       "explorer/context": [
@@ -63,6 +94,10 @@
         {
           "command": "instantNotes.convertHeic",
           "when": "false"
+        },
+        {
+          "command": "instantNotes.smartPaste",
+          "when": "false"
         }
       ]
     },
@@ -79,12 +114,12 @@
         "instantNotes.keepOriginalHeic": {
           "type": "boolean",
           "default": false,
-          "description": "转换后是否同时保留原始 HEIC 文件。"
+          "description": "拍照转换后是否同时保留原始 HEIC 文件。"
         },
         "instantNotes.fileNamePattern": {
           "type": "string",
           "default": "IMG_${date}_${time}",
-          "description": "文件名（不含扩展名）。可用变量：${date} ${time} ${fileBasename}（当前文件名，不含扩展名）。"
+          "description": "拍照及剪贴板截图的文件名（不含扩展名）。可用变量：${date} ${time} ${fileBasename}（当前文件名，不含扩展名）。"
         },
         "instantNotes.subfolder": {
           "type": "string",
@@ -94,7 +129,7 @@
         "instantNotes.insertMarkdownLink": {
           "type": "boolean",
           "default": true,
-          "description": "当前文件是 Markdown 时，在光标处插入图片链接。"
+          "description": "当前文件是 Markdown 时，拍照后在光标处插入图片链接。"
         },
         "instantNotes.timeoutSeconds": {
           "type": "number",
@@ -105,13 +140,64 @@
           "type": "string",
           "default": "",
           "description": "用哪台设备拍照（名称包含即可，如 iPhone）。留空则使用第一台找到的 iPhone/iPad。"
+        },
+        "instantNotes.interceptPaste": {
+          "type": "boolean",
+          "default": true,
+          "description": "在 Markdown 编辑器中拦截 ⌘V / Ctrl+V：若剪贴板为图片文件或截图，自动复制到当前文件夹并插入图片链接；普通文本自动回退原生粘贴。"
+        },
+        "instantNotes.listItemMode": {
+          "type": "string",
+          "enum": [
+            "smart",
+            "always",
+            "never"
+          ],
+          "default": "smart",
+          "enumDescriptions": [
+            "空行处于思维导图或标题/列表下方时自动补 '- '；当前行已有 '- ' 不会重复添加。",
+            "在空行粘贴/拍照插入图片时始终添加 '- ' 前缀。",
+            "从不自动添加 '- '，始终只插入纯图片语法。"
+          ],
+          "description": "控制插入图片时是否自动添加思维导图列表前缀 '- '。"
+        },
+        "instantNotes.insertFormat": {
+          "type": "string",
+          "enum": [
+            "markdown",
+            "html"
+          ],
+          "default": "markdown",
+          "description": "插入格式：markdown（![alt](path)）或 html（<img src=\"path\" alt=\"alt\">）。"
+        },
+        "instantNotes.imageWidth": {
+          "type": "string",
+          "default": "",
+          "description": "insertFormat 为 html 时的可选宽度（如 300 或 60%）。"
+        },
+        "instantNotes.sanitizeFilename": {
+          "type": "boolean",
+          "default": true,
+          "description": "复制图片时将文件名中的空格和括号替换为 '_'，确保思维导图/Markdown 稳定渲染。"
+        },
+        "instantNotes.deduplicate": {
+          "type": "boolean",
+          "default": true,
+          "description": "目标目录已存在内容完全相同的图片（SHA-256 一致）时直接复用，不重复拷贝。"
+        },
+        "instantNotes.convertPastedHeic": {
+          "type": "boolean",
+          "default": true,
+          "description": "粘贴或拖入 .heic/.heif 图片时自动转为 JPEG（复用 instantNotes.jpegQuality）。"
         }
       }
     }
   },
   "scripts": {
     "build-native": "./native/build.sh",
-    "package": "npm run build-native && npx @vscode/vsce package --no-dependencies"
+    "test": "node --test test/*.test.js",
+    "package": "npm run build-native && npx @vscode/vsce package --no-dependencies",
+    "package-local": "npm run build-native && python3 scripts/build_vsix.py"
   },
   "repository": {
     "type": "git",

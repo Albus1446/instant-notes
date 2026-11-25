@@ -1,2 +1,4 @@
 native/**
+test/**
+scripts/build_vsix.py
 *.vsix
