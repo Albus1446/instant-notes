@@ -41,3 +41,15 @@ npm run build-native   # 编译原生 bin/IPhoneCapture.app
 npm test               # 运行单元测试
 npm run package-local  # 零 npm 依赖本地打包 .vsix（或 npm run package 使用 vsce）
 ```
+
+## 更新内容
+
+### v0.6.0（2026-11-25）
+- **新增 Markdown 智能粘贴图片（`⌘V`）**：在访达中复制单张/多张图片文件或直接截屏后，在 Markdown 光标处按 `⌘V` 自动复制到当前文件夹并插入相对路径图片链接（如 `- ![IMG_20261125_135226](IMG_20261125_135226.jpg)`）；剪贴板为普通文本时自动回退原生粘贴。
+- **新增多种图片插入入口**：支持 `⌘⌥V` / 右键菜单强制粘贴图片或本地路径，支持按住 `Shift` 拖入图片以及原生 `Paste As...`。
+- **原生 Swift 剪贴板读取**：在 `IPhoneCapture.app` 中新增无界面 `--clipboard` 模式（毫秒级读取 `NSPasteboard`，自动解析访达 `file:///.file/id=...` 文件路径并支持 PNG/JPEG/TIFF 截图），同时保留 JXA 兜底。
+- **思维导图渲染适配**：拍照与粘贴统一支持智能 `- ` 列表前缀（`listItemMode: "smart"`，绝不重复添加）、自动清理文件名空格与括号、SHA-256 同图去重、同名防覆盖，以及粘贴 `.heic`/`.heif` 自动转 JPEG。
+- **构建与测试完善**：修复 iCloud Drive 目录内 `codesign` 报 `detritus` 的问题，新增零依赖本地 `.vsix` 打包脚本与单元测试。
+
+### v0.5.0
+- 首个发布版本：支持 `⌘⌥P` 一键调起 iPhone 连续互通相机拍照、网络摄像头立即拍照、资源管理器右键 HEIC 转 JPEG，以及拍照后自动保存至当前目录并插入 Markdown 图片链接。
